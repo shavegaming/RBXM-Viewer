@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>RBX Parser</title>
+<style>
+:root {
+  --bg: #0e1117;
+  --panel: #161b22;
+  --border: #30363d;
+  --text: #e6edf3;
+  --accent: #58a6ff;
+  --muted: #8b949e;
+}
+* { box-sizing: border-box; font-family: Inter, system-ui, sans-serif; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  display: flex;
+  height: 100vh;
+}
+#sidebar {
+  width: 320px;
+  background: var(--panel);
+  border-right: 1px solid var(--border);
+  overflow: auto;
+  padding: 10px;
+}
+#main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+#topbar {
+  padding: 10px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  gap: 10px;
+}
+button {
+  background: var(--accent);
+  color: black;
+  border: none;
+  padding: 6px 12px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+button.secondary {
+  background: transparent;
+  color: var(--text);
+  border: 1px solid var(--border);
+}
+#content {
+  flex: 1;
+  display: flex;
+}
+#tree {
+  flex: 1;
+  overflow: auto;
+  padding: 10px;
+}
+#viewer {
+  flex: 2;
+  border-left: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+}
+#viewer pre {
+  flex: 1;
+  margin: 0;
+  padding: 10px;
+  overflow: auto;
+  background: #010409;
+}
+.node {
+  cursor: pointer;
+  padding: 2px 4px;
+  border-radius: 4px;
+}
+.node:hover {
+  background: #21262d;
+}
+.muted {
+  color: var(--muted);
+}
+input[type=file] {
+  display: none;
+}
+</style>
+</head>
+<body>
+
+<div id="sidebar">
+  <h3>RBX Parser</h3>
+  <p class="muted">Supports .rbxmx / .rbxlx</p>
+  <button onclick="fileInput.click()">Open File</button>
+  <input id="fileInput" type="file" accept=".rbxmx,.rbxlx,.rbxm,.rbxl">
+  <hr>
+  <div id="instanceTree"></div>
+</div>
+
+<div id="main">
+  <div id="topbar">
+    <span id="selectedName" class="muted">No selection</span>
+    <button class="secondary" onclick="copySource()">Copy Source</button>
+  </div>
+  <div id="content">
+    <div id="tree"></div>
+    <div id="viewer">
+      <pre id="output">// Script source will appear here</pre>
+    </div>
+  </div>
+</div>
+
+<script>
+const fileInput = document.getElementById("fileInput");
+const instanceTree = document.getElementById("instanceTree");
+const output = document.getElementById("output");
+const selectedName = document.getElementById("selectedName");
+
+let currentSource = "";
+
+fileInput.onchange = async () => {
+  const file = fileInput.files[0];
+  if (!file) return;
+
+  if (file.name.endsWith("x")) {
+    const text = await file.text();
+    parseXML(text);
+  } else {
+    alert("Binary .rbxm/.rbxl parsing requires a binary parser. XML works fully.");
+  }
+};
+
+function parseXML(xmlText) {
+  instanceTree.innerHTML = "";
+  const doc = new DOMParser().parseFromString(xmlText, "text/xml");
+  const root = doc.querySelector("roblox");
+  if (!root) return alert("Invalid RBX XML");
+
+  root.querySelectorAll(":scope > Item").forEach(item => {
+    renderItem(item, instanceTree, 0);
+  });
+}
+
+function renderItem(item, parent, depth) {
+  const className = item.getAttribute("class");
+  const nameProp = [...item.querySelectorAll(":scope > Properties > string")]
+    .find(p => p.getAttribute("name") === "Name");
+
+  const name = nameProp ? nameProp.textContent : className;
+
+  const div = document.createElement("div");
+  div.className = "node";
+  div.style.paddingLeft = depth * 12 + "px";
+  div.textContent = `${name} (${className})`;
+
+  div.onclick = e => {
+    e.stopPropagation();
+    selectItem(item, name, className);
+  };
+
+  parent.appendChild(div);
+
+  item.querySelectorAll(":scope > Item").forEach(child => {
+    renderItem(child, parent, depth + 1);
+  });
+}
+
+function selectItem(item, name, className) {
+  selectedName.textContent = `${name} — ${className}`;
+  currentSource = "";
+
+  if (className.includes("Script")) {
+    const sourceProp = [...item.querySelectorAll("ProtectedString")]
+      .find(p => p.getAttribute("name") === "Source");
+
+    if (sourceProp) {
+      currentSource = sourceProp.textContent;
+      output.textContent = currentSource;
+      return;
+    }
+  }
+
+  output.textContent = "// No source available for this instance";
+}
+
+function copySource() {
+  if (!currentSource) return;
+  navigator.clipboard.writeText(currentSource);
+}
+</script>
+
+</body>
+</html>
